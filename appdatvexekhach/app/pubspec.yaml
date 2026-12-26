@@ -1,0 +1,37 @@
+name: xekhach_app
+description: "App đặt vé xe khách + thanh toán VNPAY (khách hàng, nhân viên, admin)."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  # Gọi REST API backend
+  http: ^1.2.0
+  # Lưu token đăng nhập và địa chỉ server
+  shared_preferences: ^2.3.0
+  # Nhận deep link xekhach://payment-result khi thanh toán xong
+  app_links: ^6.4.0
+  # Mở trang thanh toán VNPAY bằng trình duyệt
+  url_launcher: ^6.3.2
+  # Hiển thị mã QR trên vé
+  qr_flutter: ^4.1.0
+  # Thư viện VNPAY: dùng bảng mã kết quả (VNPayResponseCode) để hiển thị lý do thất bại
+  vnpay_payment_flutter: ^1.0.0
+  cupertino_icons: ^1.0.8
+
+# vnpay_payment_flutter khai báo intl ^0.19.0, còn material_ui cần intl ^0.20.2
+dependency_overrides:
+  intl: ^0.20.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
