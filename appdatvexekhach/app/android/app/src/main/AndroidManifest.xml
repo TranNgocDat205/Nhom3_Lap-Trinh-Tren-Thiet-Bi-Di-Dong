@@ -5,10 +5,13 @@
 
     <!-- usesCleartextTraffic: cho phép gọi backend bằng http:// (10.0.2.2 hoặc IP LAN) khi demo.
          Khi triển khai thật dùng https:// và bỏ thuộc tính này. -->
+    <!-- allowBackup="false": tránh Android Auto Backup khôi phục dữ liệu mã hóa
+         mà không có khóa Keystore tương ứng gây lỗi giải mã của flutter_secure_storage. -->
     <application
         android:label="Đặt vé xe khách"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"

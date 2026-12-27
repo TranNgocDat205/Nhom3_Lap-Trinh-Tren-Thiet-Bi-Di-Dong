@@ -12,8 +12,10 @@ dependencies:
   material_ui: ^1.1.0
   # Gọi REST API backend
   http: ^1.2.0
-  # Lưu token đăng nhập và địa chỉ server
+  # Lưu thông tin user cache và địa chỉ server
   shared_preferences: ^2.3.0
+  # Lưu token đăng nhập an toàn (mã hóa bằng Android Keystore / iOS Keychain)
+  flutter_secure_storage: ^11.2.0
   # Nhận deep link xekhach://payment-result khi thanh toán xong
   app_links: ^6.4.0
   # Mở trang thanh toán VNPAY bằng trình duyệt
