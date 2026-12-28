@@ -74,6 +74,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
   }
 
   String? _warning(Booking b) {
+    if (b.isTripCancelled) return 'Chuyến xe đã huỷ — không thể soát vé';
     if (!b.isPaid) return 'Vé CHƯA THANH TOÁN hoặc đã huỷ — không cho lên xe';
     if (b.checkedInAt != null) return 'Vé đã được soát trước đó';
     final now = DateTime.now();
@@ -118,7 +119,7 @@ class _CheckInScreenState extends State<CheckInScreen> {
             ),
           TicketView(booking: b, showQr: false),
           const SizedBox(height: 12),
-          if (b.isPaid && b.checkedInAt == null)
+          if (b.isPaid && !b.isTripCancelled && b.checkedInAt == null)
             SizedBox(
               height: 52,
               child: FilledButton.icon(
