@@ -4,6 +4,7 @@ import '../../services/session.dart';
 import '../../widgets/common.dart';
 import 'bookings_tab.dart';
 import 'catalog_tab.dart';
+import 'notifications_screen.dart';
 import 'stats_tab.dart';
 import 'trips_tab.dart';
 import 'users_tab.dart';
@@ -27,6 +28,13 @@ class _AdminHomeState extends State<AdminHome> {
       appBar: AppBar(
         title: Text('Admin · ${_titles[_index]}'),
         actions: [
+          IconButton(
+            tooltip: 'Gửi thông báo đẩy',
+            icon: const Icon(Icons.campaign_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+            ),
+          ),
           IconButton(
             tooltip: 'Đăng xuất',
             icon: const Icon(Icons.logout),

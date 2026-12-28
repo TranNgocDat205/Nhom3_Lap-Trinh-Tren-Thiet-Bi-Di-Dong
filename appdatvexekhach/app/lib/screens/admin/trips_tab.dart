@@ -45,7 +45,7 @@ class _TripsTabState extends State<TripsTab> {
     if (!await confirmDialog(
       context,
       'Huỷ chuyến',
-      'Huỷ chuyến ${t.route.name} lúc ${formatDateTime(t.departureTime)}? Khách sẽ không đặt được chuyến này nữa.',
+      'Huỷ chuyến ${t.route.name} lúc ${formatDateTime(t.departureTime)}? Đơn đang chờ thanh toán bị huỷ, khách đã thanh toán sẽ nhận thông báo đẩy.',
     )) {
       return;
     }
@@ -53,7 +53,15 @@ class _TripsTabState extends State<TripsTab> {
       final data = await ApiClient.instance.post('/admin/trips/${t.id}/cancel') as Map<String, dynamic>;
       if (!mounted) return;
       final refund = (data['paidBookingsToRefund'] as num? ?? 0).toInt();
-      showMessage(context, refund > 0 ? 'Đã huỷ chuyến. Có $refund vé đã thanh toán cần hoàn tiền.' : 'Đã huỷ chuyến');
+      final push = data['push'] as Map<String, dynamic>?;
+      final notified = (push?['sent'] as num? ?? 0).toInt();
+      var msg = refund > 0 ? 'Đã huỷ chuyến. Có $refund vé đã thanh toán cần hoàn tiền.' : 'Đã huỷ chuyến.';
+      if (refund > 0) {
+        msg += notified > 0
+            ? ' Đã gửi thông báo cho $notified khách.'
+            : ' Chưa gửi được thông báo: ${push?['error'] ?? 'không rõ lý do'}.';
+      }
+      showMessage(context, msg);
       _refresh();
     } catch (e) {
       if (mounted) showMessage(context, e.toString(), error: true);

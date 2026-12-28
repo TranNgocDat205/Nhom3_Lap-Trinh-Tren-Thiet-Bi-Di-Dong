@@ -21,6 +21,7 @@ class _BookingsTabState extends State<BookingsTab> {
     BookingStatus.pending: 'Chờ thanh toán',
     BookingStatus.expired: 'Hết hạn',
     BookingStatus.cancelled: 'Đã huỷ',
+    'REFUND': 'Cần đối soát',
   };
 
   String? _status;
@@ -46,6 +47,9 @@ class _BookingsTabState extends State<BookingsTab> {
       });
 
   void _showDetail(Booking b) {
+    final refunds = b.refundCount > 0
+        ? ApiClient.instance.get('/admin/refunds', query: {'bookingId': b.id.toString()})
+        : null;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -62,6 +66,26 @@ class _BookingsTabState extends State<BookingsTab> {
             if (b.payment?.responseCode != null) InfoRow('vnp_ResponseCode', b.payment!.responseCode!),
             const SizedBox(height: 8),
             TicketView(booking: b),
+            if (b.refundCount > 0)
+              FutureBuilder<dynamic>(
+                future: refunds,
+                builder: (_, snapshot) {
+                  if (snapshot.hasError) return const Text('Không tải được giao dịch cần đối soát.');
+                  if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                  final rows = snapshot.data as List;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Giao dịch cần đối soát thủ công', style: TextStyle(fontWeight: FontWeight.bold)),
+                      for (final row in rows)
+                        ListTile(
+                          title: Text(formatVnd((row['amount'] as num).toInt())),
+                          subtitle: Text('Mã giao dịch: ${row['txnRef']}\nLý do: ${row['reason']}'),
+                        ),
+                    ],
+                  );
+                },
+              ),
           ],
         ),
       ),
