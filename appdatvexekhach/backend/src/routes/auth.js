@@ -16,7 +16,7 @@ router.post('/register', async (req, res) => {
   const fullName = v.str(req.body.fullName, 'Họ tên', { min: 2, max: 100 });
   const email = v.email(req.body.email);
   const phone = v.phone(req.body.phone, { optional: true });
-  const password = v.str(req.body.password, 'Mật khẩu', { min: 6, max: 100 });
+  const password = v.password(req.body.password, { min: 6 });
 
   const hash = await bcrypt.hash(password, 10);
   try {
@@ -42,7 +42,7 @@ router.post('/register', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   const email = v.email(req.body.email);
-  const password = v.str(req.body.password, 'Mật khẩu', { max: 100 });
+  const password = v.password(req.body.password);
 
   const rows = await query('SELECT * FROM dbo.Users WHERE Email = @email', {
     email: [sql.NVarChar(150), email],

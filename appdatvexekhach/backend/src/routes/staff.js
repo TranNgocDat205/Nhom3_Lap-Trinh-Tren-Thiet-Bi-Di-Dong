@@ -1,5 +1,5 @@
 const express = require('express');
-const { sql, query } = require('../db');
+const { sql, query, withTransaction } = require('../db');
 const { authenticate, authorize, ROLES } = require('../middleware/auth');
 const { getBookingByCode, listBookings } = require('../services/bookingService');
 const { listTrips, vnDayRangeUtc } = require('../services/tripService');
@@ -24,13 +24,21 @@ router.post('/tickets/:code/check-in', async (req, res) => {
   const booking = await getBookingByCode(code);
   if (!booking) throw notFound('Không tìm thấy vé với mã này');
   if (booking.status !== 'PAID') throw badRequest('Vé chưa thanh toán hoặc đã bị huỷ, không thể soát vé');
+  if (booking.trip.status === 'CANCELLED') throw badRequest('Chuyến xe của vé này đã bị huỷ');
   if (booking.checkedInAt) throw badRequest('Vé này đã được soát trước đó');
 
-  await query(
-    `UPDATE dbo.Bookings SET CheckedInAt = SYSUTCDATETIME(), CheckedInBy = @staffId
-      WHERE Id = @id AND CheckedInAt IS NULL`,
-    { id: [sql.Int, booking.id], staffId: [sql.Int, req.user.id] },
-  );
+  const changed = await withTransaction(async (tx) => {
+    const [trip] = await query('SELECT Status FROM dbo.Trips WITH (UPDLOCK) WHERE Id = @id',
+      { id: [sql.Int, booking.tripId] }, tx);
+    if (!trip || trip.Status === 'CANCELLED') return false;
+    const rows = await query(
+      `UPDATE dbo.Bookings SET CheckedInAt = SYSUTCDATETIME(), CheckedInBy = @staffId
+       OUTPUT INSERTED.Id WHERE Id = @id AND CheckedInAt IS NULL AND Status = N'PAID'`,
+      { id: [sql.Int, booking.id], staffId: [sql.Int, req.user.id] }, tx,
+    );
+    return rows.length > 0;
+  });
+  if (!changed) throw badRequest('Vé đã được soát hoặc trạng thái chuyến/vé vừa thay đổi');
   res.json(await getBookingByCode(code));
 });
 
