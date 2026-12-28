@@ -1,2 +1,5 @@
 node_modules/
 .env
+# Khoá bí mật của Firebase, không đưa lên GitHub / không nộp kèm bài
+firebase-service-account.json
+*-firebase-adminsdk-*.json
