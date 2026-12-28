@@ -1,9 +1,25 @@
+// Đọc .env trước: cấu hình sai (ví dụ PUBLIC_BASE_URL gõ nhầm) thì báo rõ rồi dừng
+let config;
+try {
+  config = require('./config');
+} catch (err) {
+  console.error(`[CONFIG] ${err.message}`);
+  process.exit(1);
+}
 const app = require('./app');
-const config = require('./config');
+const { channelStatus } = require('./services/notificationService');
 const { getPool } = require('./db');
 const { expireStaleBookings } = require('./services/bookingService');
 
 async function main() {
+  if (!config.jwt.secret || ['dev-secret-change-me', 'doi-chuoi-nay-thanh-chuoi-ngau-nhien-dai'].includes(config.jwt.secret) || config.jwt.secret.length < 32) {
+    console.error('[CONFIG] JWT_SECRET phải là chuỗi ngẫu nhiên riêng, tối thiểu 32 ký tự.');
+    process.exit(1);
+  }
+  if (!Number.isInteger(config.bookingHoldMinutes) || config.bookingHoldMinutes < 1 || config.bookingHoldMinutes > 60) {
+    console.error('[CONFIG] BOOKING_HOLD_MINUTES phải là số nguyên từ 1 đến 60.');
+    process.exit(1);
+  }
   try {
     await getPool();
     console.log(`[DB] Đã kết nối SQL Server ${config.db.server}/${config.db.database}`);
@@ -16,6 +32,12 @@ async function main() {
   if (!config.vnpay.tmnCode || !config.vnpay.hashSecret) {
     console.warn('[VNPAY] Chưa điền VNPAY_TMN_CODE / VNPAY_HASH_SECRET trong .env -> chưa thanh toán được.');
   }
+
+  const push = channelStatus();
+  console.log(
+    `[PUSH] Firebase FCM: ${push.fcm.configured ? 'đã cấu hình' : 'chưa cấu hình (FIREBASE_SERVICE_ACCOUNT)'}` +
+      ` · OneSignal: ${push.onesignal.configured ? 'đã cấu hình' : 'chưa cấu hình (ONESIGNAL_APP_ID / ONESIGNAL_REST_API_KEY)'}`,
+  );
 
   // Mỗi 30 giây trả lại ghế của các đơn quá hạn thanh toán
   setInterval(() => {
