@@ -70,8 +70,12 @@ class _LoginScreenState extends State<LoginScreen> {
     );
     ctrl.dispose();
     if (url != null && url.trim().isNotEmpty) {
-      await AppConfig.setBaseUrl(url);
-      if (mounted) showMessage(context, 'Đã lưu: ${AppConfig.baseUrl}');
+      try {
+        await AppConfig.setBaseUrl(url);
+        if (mounted) showMessage(context, 'Đã lưu: ${AppConfig.baseUrl}');
+      } catch (e) {
+        if (mounted) showMessage(context, e.toString(), error: true);
+      }
     }
   }
 
