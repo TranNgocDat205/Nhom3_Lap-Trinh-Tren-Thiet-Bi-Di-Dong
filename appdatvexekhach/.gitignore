@@ -1,17 +1,2 @@
-# Bí mật: không đưa lên GitHub, không nộp kèm bài
 .env
-**/firebase-service-account.json
-**/*-firebase-adminsdk-*.json
-app/android/app/google-services.json
-
-# Sinh ra khi cài đặt / build
 backend/node_modules/
-app/.dart_tool/
-app/build/
-app/android/local.properties
-app/android/.gradle/
-.idea/
-
-app/android/.kotlin/
-app/.flutter-plugins-dependencies
-app/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
