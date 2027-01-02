@@ -118,6 +118,15 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Bookings_Status_Expir
 CREATE INDEX IX_Bookings_Status_Expires ON dbo.Bookings (Status, ExpiresAt);
 GO
 
+/* -------- Migration tương thích các DB cũ chưa có cột soát vé -------- */
+IF COL_LENGTH(N'dbo.Bookings', N'CheckedInAt') IS NULL
+    ALTER TABLE dbo.Bookings ADD CheckedInAt DATETIME2(0) NULL;
+GO
+IF COL_LENGTH(N'dbo.Bookings', N'CheckedInBy') IS NULL
+    ALTER TABLE dbo.Bookings ADD CheckedInBy INT NULL
+        CONSTRAINT FK_Bookings_CheckedInBy REFERENCES dbo.Users(Id);
+GO
+
 /* -------- Chỗ đang được giữ / đã bán --------
    UNIQUE (TripId, SeatCode) chặn 2 người đặt trùng một giường/ghế, kể cả khi bấm cùng lúc. */
 IF OBJECT_ID(N'dbo.BookingSeats', N'U') IS NULL
@@ -147,5 +156,51 @@ CREATE TABLE dbo.Payments (
     Source             NVARCHAR(10) NULL,   -- RETURN | IPN: kết quả đến từ kênh nào trước
     CreatedAt          DATETIME2(0) NOT NULL CONSTRAINT DF_Payments_CreatedAt DEFAULT SYSUTCDATETIME(),
     UpdatedAt          DATETIME2(0) NOT NULL CONSTRAINT DF_Payments_UpdatedAt DEFAULT SYSUTCDATETIME()
+);
+GO
+
+/* -------- Migration hợp nhất: đối soát giao dịch, FCM và OneSignal --------
+   Có thể chạy lại trên database cũ; không DROP bảng, không xóa vé hoặc người dùng. */
+IF COL_LENGTH(N'dbo.Payments', N'RefundReason') IS NULL
+    ALTER TABLE dbo.Payments ADD RefundReason NVARCHAR(40) NULL;
+GO
+IF OBJECT_ID(N'dbo.DeviceTokens', N'U') IS NULL
+CREATE TABLE dbo.DeviceTokens (
+    Id INT IDENTITY(1,1) CONSTRAINT PK_DeviceTokens PRIMARY KEY,
+    UserId INT NOT NULL CONSTRAINT FK_DeviceTokens_User REFERENCES dbo.Users(Id) ON DELETE CASCADE,
+    Token NVARCHAR(300) COLLATE Latin1_General_100_BIN2 NOT NULL CONSTRAINT UQ_DeviceTokens_Token UNIQUE,
+    Platform NVARCHAR(20) NOT NULL,
+    UpdatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_DeviceTokens_UpdatedAt DEFAULT SYSUTCDATETIME()
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name=N'IX_DeviceTokens_User' AND object_id=OBJECT_ID(N'dbo.DeviceTokens'))
+    CREATE INDEX IX_DeviceTokens_User ON dbo.DeviceTokens(UserId);
+GO
+IF OBJECT_ID(N'dbo.NotificationLogs', N'U') IS NULL
+CREATE TABLE dbo.NotificationLogs (
+    Id INT IDENTITY(1,1) CONSTRAINT PK_NotificationLogs PRIMARY KEY,
+    Channel NVARCHAR(20) NOT NULL,
+    Audience NVARCHAR(100) NOT NULL,
+    Title NVARCHAR(150) NOT NULL,
+    Body NVARCHAR(1000) NOT NULL,
+    Recipients INT NOT NULL,
+    SentCount INT NOT NULL,
+    FailedCount INT NOT NULL,
+    ProviderId NVARCHAR(100) NULL,
+    Error NVARCHAR(1000) NULL,
+    CreatedBy INT NULL CONSTRAINT FK_NotificationLogs_User REFERENCES dbo.Users(Id),
+    CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_NotificationLogs_CreatedAt DEFAULT SYSUTCDATETIME()
+);
+GO
+
+/* -------- Hộp thông báo realtime dành riêng từng nhân viên --------
+   Migration không xoá dữ liệu; lưu các vé thanh toán từ phiên bản này trở đi. */
+IF OBJECT_ID(N'dbo.StaffBookingNotices', N'U') IS NULL
+CREATE TABLE dbo.StaffBookingNotices (
+    StaffUserId INT NOT NULL CONSTRAINT FK_StaffBookingNotices_User REFERENCES dbo.Users(Id),
+    BookingId INT NOT NULL CONSTRAINT FK_StaffBookingNotices_Booking REFERENCES dbo.Bookings(Id),
+    CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_StaffBookingNotices_CreatedAt DEFAULT SYSUTCDATETIME(),
+    ReadAt DATETIME2(0) NULL,
+    CONSTRAINT PK_StaffBookingNotices PRIMARY KEY (StaffUserId, BookingId)
 );
 GO
