@@ -4,6 +4,11 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Cấu hình Firebase là tùy chọn; không có JSON vẫn build ứng dụng đặt vé.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.example.xekhach_app"
     compileSdk = flutter.compileSdkVersion
