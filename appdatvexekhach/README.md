@@ -1,9 +1,11 @@
 # Đặt vé xe khách liên tỉnh + Thanh toán VNPAY (Full stack)
 
+> **Bản hợp nhất 4 thành viên:** xem [HUONG_DAN_CHAY.md](HUONG_DAN_CHAY.md) trước khi chạy; bản realtime bổ sung SSE và hộp thư nhân viên (mục 14). Tài liệu này giữ mô tả nghiệp vụ gốc.
+
 | Phần | Công nghệ | Thư mục |
 |---|---|---|
 | App di động | Flutter (Android) | `app/` |
-| API | Node.js 18+ · Express 5 | `backend/` |
+| API | Node.js 24.12+ · Express 5 | `backend/` |
 | CSDL | SQL Server 2016+ (Express được) | `backend/database/schema.sql` |
 | Thanh toán | VNPAY Sandbox 2.1.0 | `backend/src/utils/vnpay.js` |
 
@@ -12,7 +14,7 @@
 | Vai trò | Chức năng |
 |---|---|
 | **Khách hàng** (`CUSTOMER`) | Đăng ký, đăng nhập · tìm chuyến theo tỉnh đi/đến/ngày · **chọn giường trên sơ đồ xe giường nằm 2 tầng** (hoặc ghế limousine / ghế ngồi) · **chọn điểm đón, điểm trả** · nhập thông tin hành khách · **thanh toán VNPAY** · nhận thông báo thành công + **vé điện tử có mã QR, giờ và nơi đón** · xem "Vé của tôi" · huỷ đơn chưa thanh toán |
-| **Nhân viên** (`STAFF`) | Tra cứu vé theo mã · **soát vé / xác nhận khách lên xe** · xem chuyến trong ngày, danh sách hành khách kèm điểm đón |
+| **Nhân viên** (`STAFF`) | Tra cứu vé theo mã · **soát vé / xác nhận khách lên xe** · xem chuyến trong ngày, danh sách hành khách kèm điểm đón · nhận thông báo hệ thống khi khách thanh toán thành công |
 | **Admin** (`ADMIN`) | Thống kê doanh thu · thêm/huỷ chuyến · quản lý tuyến, **điểm đón/trả của từng tuyến**, xe khách (giường nằm / limousine / ghế ngồi) · xem mọi đơn đặt vé · **tạo tài khoản nhân viên, đổi vai trò, khoá tài khoản** |
 
 Phân quyền được kiểm tra ở **backend** (middleware `authorize(...)`), app chỉ ẩn/hiện màn hình theo vai trò.
@@ -66,8 +68,8 @@ Backend kiểm tra điểm đã chọn thuộc đúng tuyến của chuyến.
 
 ```powershell
 cd backend
-copy .env.example .env      # rồi mở .env và điền thông tin
-npm install
+if (-not (Test-Path .env)) { Copy-Item .env.example .env } # giữ cấu hình đã có
+npm ci
 npm run db:init             # tạo database XeKhachDB, bảng, dữ liệu mẫu
 npm start
 ```
@@ -85,7 +87,7 @@ Xem IP máy tính bằng `ipconfig` (dòng *IPv4 Address* của Wi-Fi). Lần đ
 tường lửa cho Node.js: chọn **Allow** cho mạng *Private*.
 
 Kiểm tra: mở `http://localhost:3000/api/health` trên trình duyệt máy tính.
-Chạy test: `npm test` (16 test: chữ ký VNPAY, chống giả mạo, phân quyền, sơ đồ giường nằm).
+Chạy test: `npm test` (gồm kiểm thử VNPAY, phân quyền, sơ đồ ghế và ghép thông báo).
 
 `npm run db:init -- --trips` để thêm lịch chuyến 7 ngày tới (khi dữ liệu mẫu đã cũ).
 
@@ -93,13 +95,11 @@ Chạy test: `npm test` (16 test: chữ ký VNPAY, chống giả mạo, phân qu
 
 ```powershell
 cd app
-flutter create . --project-name xekhach_app --org com.example --platforms android
 flutter pub get
 flutter run
 ```
 
-`flutter create .` chỉ sinh các file Android còn thiếu, **không ghi đè** `lib/`, `pubspec.yaml`,
-`test/` và `android/app/src/main/AndroidManifest.xml`.
+Bản hợp nhất đã bổ sung Gradle wrapper. Không chạy flutter create để tránh sửa cấu hình Android của Hiếu và push.
 
 Nếu project nằm ở ổ D: mà gặp lỗi *"Could not close incremental caches"*, thêm dòng
 `kotlin.incremental=false` vào cuối `app/android/gradle.properties`.
@@ -160,3 +160,11 @@ Chi tiết trong `backend/database/schema.sql`.
 - App dùng thư viện `vnpay_payment_flutter` để diễn giải mã kết quả (`VNPayResponseCode`) khi thanh toán
   thất bại. Việc ký và kiểm tra chữ ký đặt ở backend để Hash Secret không nằm trong file APK.
 - Đổi `.env` thì phải khởi động lại backend.
+
+
+## Thông báo đẩy (bản cập nhật Firebase chính / OneSignal dự phòng)
+
+Firebase xử lý chính cho tất cả thông báo, bao gồm thanh toán thành công của khách, thông báo cho nhân viên, huỷ chuyến và Administrator gửi tin. OneSignal chỉ gửi dự phòng cho tài khoản không có token FCM hoặc tất cả lượt gửi FCM thất bại. Cả hai dùng cùng channel thông báo Android. Xem hướng dẫn thử dự phòng trong HUONG_DAN_CHAY.md mục 11.
+
+### Soát vé đã sửa
+Nhân viên tra mã trên vé điện tử, xác nhận khách lên xe và thấy kết quả ngay. Không ghi trùng khi bấm lại, không soát vé chưa thanh toán hoặc chuyến đã hủy. Hướng dẫn chi tiết ở mục 12 của HUONG_DAN_CHAY.md.
