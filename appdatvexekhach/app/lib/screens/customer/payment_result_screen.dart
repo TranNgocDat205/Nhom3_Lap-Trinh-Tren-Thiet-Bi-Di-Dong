@@ -39,7 +39,7 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
       final b = Booking.fromJson(data as Map<String, dynamic>);
       if (!mounted) return;
       setState(() => _booking = b);
-      if (b.isPaid && !_announced) {
+      if (b.isPaid && !b.isTripCancelled && !_announced) {
         _announced = true;
         _showSuccessDialog(b);
       }
@@ -88,7 +88,11 @@ class _PaymentResultScreenState extends State<PaymentResultScreen> {
               : ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    _ResultHeader(success: b.isPaid, reason: b.isPaid ? null : _failureReason()),
+                    _ResultHeader(
+                      success: b.isPaid && !b.isTripCancelled,
+                      reason: b.isTripCancelled ? 'Chuyến đã huỷ. Liên hệ nhà xe để được hỗ trợ.'
+                        : (b.isPaid ? null : b.refundCount > 0 ? 'Giao dịch cần đối soát, vui lòng liên hệ nhà xe.' : _failureReason()),
+                    ),
                     const SizedBox(height: 16),
                     TicketView(booking: b),
                     const SizedBox(height: 16),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/models.dart';
 import '../../services/api_client.dart';
+import '../../services/realtime_service.dart';
 import '../../utils/format.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -21,10 +22,21 @@ class TripListScreen extends StatefulWidget {
 class _TripListScreenState extends State<TripListScreen> {
   late Future<List<Trip>> _future;
 
+  late final RealtimeWatcher _realtime;
+
   @override
   void initState() {
     super.initState();
     _future = _load();
+    _realtime = RealtimeWatcher((e) => e.changesTrips, () {
+      if (mounted) _reload();
+    });
+  }
+
+  @override
+  void dispose() {
+    _realtime.dispose();
+    super.dispose();
   }
 
   Future<List<Trip>> _load() async {
@@ -34,6 +46,14 @@ class _TripListScreenState extends State<TripListScreen> {
       'date': toApiDate(widget.date),
     }) as List;
     return data.map((e) => Trip.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  void _reload() {
+    if (!mounted) return;
+    final future = _load();
+    setState(() {
+      _future = future;
+    });
   }
 
   @override
@@ -51,9 +71,9 @@ class _TripListScreenState extends State<TripListScreen> {
       body: FutureBuilder<List<Trip>>(
         future: _future,
         builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) return const LoadingView();
+          if (snap.connectionState != ConnectionState.done && !snap.hasData) return const LoadingView();
           if (snap.hasError) {
-            return ErrorView(message: snap.error.toString(), onRetry: () => setState(() => _future = _load()));
+            return ErrorView(message: snap.error.toString(), onRetry: _reload);
           }
           final trips = snap.data!;
           if (trips.isEmpty) {
@@ -62,8 +82,14 @@ class _TripListScreenState extends State<TripListScreen> {
           return RefreshIndicator(
             onRefresh: () async {
               final f = _load();
-              setState(() => _future = f);
-              await f;
+              setState(() {
+                _future = f;
+              });
+              try {
+                await f;
+              } catch (_) {
+                // FutureBuilder hiển thị lỗi tải dữ liệu.
+              }
             },
             child: ListView.builder(
               padding: const EdgeInsets.all(12),
@@ -75,7 +101,7 @@ class _TripListScreenState extends State<TripListScreen> {
                     context,
                     MaterialPageRoute(builder: (_) => SeatSelectionScreen(tripId: trips[i].id)),
                   );
-                  if (mounted) setState(() => _future = _load());
+                  if (mounted) _reload();
                 },
               ),
             ),

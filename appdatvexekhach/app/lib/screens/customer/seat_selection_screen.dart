@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/models.dart';
 import '../../services/api_client.dart';
+import '../../services/realtime_service.dart';
 import '../../utils/format.dart';
 import '../../utils/seat_layout.dart';
 import '../../utils/theme.dart';
@@ -24,29 +25,44 @@ class _SeatSelectionScreenState extends State<SeatSelectionScreen> {
   Trip? _trip;
   String? _error;
   final Set<String> _selected = {};
+  late final RealtimeWatcher _realtime;
+  int _loadVersion = 0;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _realtime = RealtimeWatcher((e) => e.affectsTrip(widget.tripId), () {
+      if (mounted) _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    _realtime.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
+    final version = ++_loadVersion;
     setState(() => _error = null);
     try {
       final data = await ApiClient.instance.get('/trips/${widget.tripId}');
       final trip = Trip.fromJson(data as Map<String, dynamic>);
-      if (!mounted) return;
+      if (!mounted || version != _loadVersion) return;
       setState(() {
         _trip = trip;
         _selected.removeWhere(trip.bookedSeats.contains);
+        if (trip.status != 'SCHEDULED') _selected.clear();
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted && version == _loadVersion) setState(() => _error = e.toString());
     }
   }
 
   void _toggle(String seat) {
+    if (_trip?.status != 'SCHEDULED') return;
     setState(() {
       if (_selected.contains(seat)) {
         _selected.remove(seat);
@@ -122,7 +138,7 @@ class _SeatSelectionScreenState extends State<SeatSelectionScreen> {
                     ),
                     const SizedBox(width: 8),
                     FilledButton(
-                      onPressed: _selected.isEmpty
+                      onPressed: _selected.isEmpty || trip.status != 'SCHEDULED' || _error != null
                           ? null
                           : () => Navigator.push(
                                 context,
