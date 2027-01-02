@@ -25,6 +25,10 @@ dependencies:
   # Thư viện VNPAY: dùng bảng mã kết quả (VNPayResponseCode) để hiển thị lý do thất bại
   vnpay_payment_flutter: ^1.0.0
   cupertino_icons: ^1.0.8
+  # Nguyên: FCM; Trang: OneSignal. Hai kênh dùng chung phiên đăng nhập của Hiếu.
+  firebase_core: ^5.3.0
+  firebase_messaging: ^17.2.0
+  onesignal_flutter: ^5.9.1
 
 # vnpay_payment_flutter khai báo intl ^0.19.0, còn material_ui cần intl ^0.20.2
 dependency_overrides:

@@ -1,17 +1,15 @@
-# xekhach_app
+# XeKhach Flutter Android
 
-A new Flutter project.
+Ứng dụng chính của nhóm. Tài liệu chạy và cấu hình VNPAY, Firebase, OneSignal: [../HUONG_DAN_CHAY.md](../HUONG_DAN_CHAY.md).
 
-## Getting Started
+```powershell
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+```
 
-This project is a starting point for a Flutter application.
+Để bật OneSignal: `flutter run --dart-define=ONESIGNAL_APP_ID=APP_ID_THAT`.
+Không chạy `flutter create .`, không đưa REST API Key, JWT hoặc Firebase service account vào app.
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Bản đã cấu hình sẵn: mở thư mục cha và chạy 2-chay-app.bat để tự lấy OneSignal App ID trong backend/.env. Không cần gõ App ID.
