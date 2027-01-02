@@ -78,36 +78,46 @@ function buildMessage(tokens, { title, body, data }) {
     data: stringifyData(data),
     android: {
       priority: 'high',
-      notification: { sound: 'default' },
+      notification: {
+        sound: 'default',
+        channelId: 'xekhach_transactions_v1',
+        icon: 'ic_notification',
+        visibility: 'private',
+      },
     },
   };
 }
 
 /**
- * Gửi tới danh sách token.
- * @returns {Promise<{sent:number, failed:number, invalidTokens:string[], error?:string}>}
+ * Trả lại token được FCM chấp nhận, không chỉ tổng số thiết bị.
+ * Giữ kết quả các batch trước nếu batch sau lỗi để fallback không gửi lại cho người đã thành công.
  */
-async function sendToTokens(tokens, message) {
-  const m = init();
-  if (!m) return { sent: 0, failed: 0, invalidTokens: [], error: 'FCM chưa được cấu hình' };
+async function sendToTokens(tokens, message, { messagingImpl } = {}) {
   const unique = [...new Set(tokens.filter(Boolean))];
-  let sent = 0;
-  let failed = 0;
+  const m = messagingImpl || init();
+  if (!m) return { sent: 0, failed: unique.length, successfulTokens: [], invalidTokens: [], error: 'FCM chưa được cấu hình' };
+  const successfulTokens = [];
   const invalidTokens = [];
   let lastError;
   for (let i = 0; i < unique.length; i += MAX_TOKENS_PER_CALL) {
     const chunk = unique.slice(i, i + MAX_TOKENS_PER_CALL);
-    const res = await m.sendEachForMulticast(buildMessage(chunk, message));
-    sent += res.successCount;
-    failed += res.failureCount;
-    res.responses.forEach((r, idx) => {
-      if (r.success) return;
-      const code = r.error && r.error.code;
-      lastError = (r.error && r.error.message) || code;
-      if (INVALID_TOKEN_CODES.has(code)) invalidTokens.push(chunk[idx]);
-    });
+    try {
+      const res = await m.sendEachForMulticast(buildMessage(chunk, message));
+      chunk.forEach((token, idx) => {
+        const r = res.responses[idx];
+        if (r?.success) { successfulTokens.push(token); return; }
+        const code = r?.error?.code;
+        lastError = code || 'FCM không xác nhận gửi thành công';
+        if (INVALID_TOKEN_CODES.has(code)) invalidTokens.push(token);
+      });
+    } catch (err) {
+      // Ghi nhận cả batch chưa xác nhận, tiếp tục batch sau.
+      lastError = err.code || 'Lỗi kết nối hoặc xác thực Firebase';
+    }
   }
-  return { sent, failed, invalidTokens, error: failed && !sent ? lastError : undefined };
+  const sent = successfulTokens.length;
+  const failed = unique.length - sent;
+  return { sent, failed, successfulTokens, invalidTokens, error: failed ? lastError : undefined };
 }
 
 module.exports = { isConfigured, status, sendToTokens, buildMessage, stringifyData };
