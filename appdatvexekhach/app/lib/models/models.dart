@@ -1,4 +1,4 @@
-/// Các model dữ liệu nhận từ backend.
+// Các model dữ liệu nhận từ backend.
 
 DateTime? _date(dynamic v) => v == null ? null : DateTime.parse(v as String).toLocal();
 int _int(dynamic v) => v == null ? 0 : (v as num).toInt();
@@ -296,6 +296,7 @@ class Booking {
     this.payment,
     this.userName,
     this.userEmail,
+    this.refundCount = 0,
   });
 
   final int id;
@@ -317,10 +318,12 @@ class Booking {
   final PaymentInfo? payment;
   final String? userName;
   final String? userEmail;
+  final int refundCount;
 
   bool get isPaid => status == BookingStatus.paid;
   bool get isPending => status == BookingStatus.pending;
-  bool get canPay => isPending && (expiresAt == null || expiresAt!.isAfter(DateTime.now()));
+  bool get isTripCancelled => trip.status == 'CANCELLED';
+  bool get canPay => !isTripCancelled && isPending && (expiresAt == null || expiresAt!.isAfter(DateTime.now()));
 
   factory Booking.fromJson(Map<String, dynamic> j) => Booking(
         id: _int(j['id']),
@@ -341,5 +344,6 @@ class Booking {
         payment: j['payment'] == null ? null : PaymentInfo.fromJson(j['payment'] as Map<String, dynamic>),
         userName: j['userName'] as String?,
         userEmail: j['userEmail'] as String?,
+        refundCount: _int(j['refundCount']),
       );
 }
