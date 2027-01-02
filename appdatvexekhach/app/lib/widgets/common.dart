@@ -88,6 +88,7 @@ class BookingStatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, color) = switch (booking.status) {
+      _ when booking.isTripCancelled => ('Chuyến đã huỷ', Colors.red),
       BookingStatus.paid when booking.checkedInAt != null => ('Đã lên xe', Colors.blue),
       BookingStatus.paid => ('Đã thanh toán', Colors.green),
       BookingStatus.pending when booking.canPay => ('Chờ thanh toán', Colors.orange),

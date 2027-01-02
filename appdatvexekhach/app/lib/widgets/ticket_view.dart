@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -64,7 +65,19 @@ class TicketView extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Mã vé', style: TextStyle(color: Colors.grey.shade700)),
+                          Row(
+                            children: [
+                              Text('Mã vé', style: TextStyle(color: Colors.grey.shade700)),
+                              IconButton(
+                                tooltip: 'Sao chép mã vé',
+                                icon: const Icon(Icons.copy, size: 18),
+                                onPressed: () async {
+                                  await Clipboard.setData(ClipboardData(text: booking.code));
+                                  if (context.mounted) showMessage(context, 'Đã sao chép mã vé');
+                                },
+                              ),
+                            ],
+                          ),
                           SelectableText(
                             booking.code,
                             style: theme.textTheme.headlineSmall?.copyWith(
@@ -78,7 +91,7 @@ class TicketView extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (showQr && booking.isPaid)
+                    if (showQr && booking.isPaid && !booking.isTripCancelled)
                       QrImageView(data: booking.code, size: 110, padding: EdgeInsets.zero),
                   ],
                 ),
@@ -100,7 +113,11 @@ class TicketView extends StatelessWidget {
                     '${formatDateTime(booking.checkedInAt!)}'
                         '${booking.checkedInByName != null ? ' (${booking.checkedInByName})' : ''}',
                   ),
-                if (booking.isPaid && booking.checkedInAt == null) ...[
+                if (booking.refundCount > 0 && !booking.isTripCancelled)
+                  const Text('Có giao dịch cần đối soát. Vui lòng liên hệ nhà xe.', style: TextStyle(color: Colors.orange)),
+                if (booking.isTripCancelled)
+                  const Text('Chuyến đã huỷ. Liên hệ nhà xe để đối soát/đổi chuyến.', style: TextStyle(color: Colors.red)),
+                if (booking.isPaid && !booking.isTripCancelled && booking.checkedInAt == null) ...[
                   const SizedBox(height: 8),
                   Text(
                     'Có mặt tại điểm đón trước 15 phút. Đưa mã vé hoặc mã QR cho nhân viên khi lên xe.',

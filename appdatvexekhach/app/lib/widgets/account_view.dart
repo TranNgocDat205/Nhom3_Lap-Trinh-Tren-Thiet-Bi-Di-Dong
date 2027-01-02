@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../services/app_config.dart';
 import '../services/session.dart';
 import 'common.dart';
+import 'push_status_card.dart';
 
 /// Thông tin tài khoản + đăng xuất (dùng chung cho cả 3 vai trò).
 class AccountView extends StatelessWidget {
@@ -49,6 +50,8 @@ class AccountView extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        const PushStatusCard(),
         const SizedBox(height: 16),
         OutlinedButton.icon(
           onPressed: () async {
