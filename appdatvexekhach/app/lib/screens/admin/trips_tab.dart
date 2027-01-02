@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/models.dart';
 import '../../services/api_client.dart';
+import '../../services/realtime_service.dart';
 import '../../utils/format.dart';
 import '../../widgets/common.dart';
 
@@ -16,10 +17,21 @@ class TripsTab extends StatefulWidget {
 class _TripsTabState extends State<TripsTab> {
   late Future<List<Trip>> _future;
 
+  late final RealtimeWatcher _realtime;
+
   @override
   void initState() {
     super.initState();
     _future = _load();
+    _realtime = RealtimeWatcher((e) => e.changesTrips, () {
+      if (mounted) _refresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    _realtime.dispose();
+    super.dispose();
   }
 
   Future<List<Trip>> _load() async {
@@ -28,9 +40,16 @@ class _TripsTabState extends State<TripsTab> {
   }
 
   Future<void> _refresh() async {
+    if (!mounted) return;
     final f = _load();
-    setState(() => _future = f);
-    await f;
+    setState(() {
+      _future = f;
+    });
+    try {
+      await f;
+    } catch (_) {
+      // FutureBuilder hiển thị lỗi tải dữ liệu.
+    }
   }
 
   Future<void> _add() async {
@@ -45,7 +64,7 @@ class _TripsTabState extends State<TripsTab> {
     if (!await confirmDialog(
       context,
       'Huỷ chuyến',
-      'Huỷ chuyến ${t.route.name} lúc ${formatDateTime(t.departureTime)}? Khách sẽ không đặt được chuyến này nữa.',
+      'Huỷ chuyến ${t.route.name} lúc ${formatDateTime(t.departureTime)}? Đơn đang chờ thanh toán bị huỷ, khách đã thanh toán sẽ nhận thông báo đẩy.',
     )) {
       return;
     }
@@ -53,7 +72,15 @@ class _TripsTabState extends State<TripsTab> {
       final data = await ApiClient.instance.post('/admin/trips/${t.id}/cancel') as Map<String, dynamic>;
       if (!mounted) return;
       final refund = (data['paidBookingsToRefund'] as num? ?? 0).toInt();
-      showMessage(context, refund > 0 ? 'Đã huỷ chuyến. Có $refund vé đã thanh toán cần hoàn tiền.' : 'Đã huỷ chuyến');
+      final push = data['push'] as Map<String, dynamic>?;
+      final notified = (push?['sent'] as num? ?? 0).toInt();
+      var msg = refund > 0 ? 'Đã huỷ chuyến. Có $refund vé đã thanh toán cần hoàn tiền.' : 'Đã huỷ chuyến.';
+      if (refund > 0) {
+        msg += notified > 0
+            ? ' Đã gửi thông báo cho $notified khách.'
+            : ' Chưa gửi được thông báo: ${push?['error'] ?? 'không rõ lý do'}.';
+      }
+      showMessage(context, msg);
       _refresh();
     } catch (e) {
       if (mounted) showMessage(context, e.toString(), error: true);
@@ -71,7 +98,7 @@ class _TripsTabState extends State<TripsTab> {
       body: FutureBuilder<List<Trip>>(
         future: _future,
         builder: (context, snap) {
-          if (snap.connectionState != ConnectionState.done) return const LoadingView();
+          if (snap.connectionState != ConnectionState.done && !snap.hasData) return const LoadingView();
           if (snap.hasError) return ErrorView(message: snap.error.toString(), onRetry: _refresh);
           final trips = snap.data!;
           if (trips.isEmpty) return const EmptyView(icon: Icons.departure_board, message: 'Chưa có chuyến nào');

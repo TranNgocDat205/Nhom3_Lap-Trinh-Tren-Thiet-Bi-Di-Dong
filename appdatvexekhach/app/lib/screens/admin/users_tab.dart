@@ -27,7 +27,13 @@ class _UsersTabState extends State<UsersTab> {
     return data.map((e) => AppUser.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() {
+    if (!mounted) return;
+    final future = _load();
+    setState(() {
+      _future = future;
+    });
+  }
 
   Future<void> _update(AppUser u, Map<String, dynamic> body, String done) async {
     try {

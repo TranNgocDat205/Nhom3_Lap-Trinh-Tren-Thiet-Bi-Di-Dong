@@ -29,7 +29,13 @@ class _RouteStopsScreenState extends State<RouteStopsScreen> {
     return data.map((e) => RouteStop.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() {
+    if (!mounted) return;
+    final future = _load();
+    setState(() {
+      _future = future;
+    });
+  }
 
   Future<void> _toggle(RouteStop s, bool active) async {
     try {

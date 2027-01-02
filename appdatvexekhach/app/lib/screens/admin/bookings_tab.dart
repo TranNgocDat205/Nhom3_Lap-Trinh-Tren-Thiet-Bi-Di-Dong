@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/models.dart';
 import '../../services/api_client.dart';
+import '../../services/realtime_service.dart';
 import '../../utils/format.dart';
 import '../../utils/seat_layout.dart';
 import '../../widgets/common.dart';
@@ -21,15 +22,27 @@ class _BookingsTabState extends State<BookingsTab> {
     BookingStatus.pending: 'Chờ thanh toán',
     BookingStatus.expired: 'Hết hạn',
     BookingStatus.cancelled: 'Đã huỷ',
+    'REFUND': 'Cần đối soát',
   };
 
   String? _status;
   late Future<List<Booking>> _future;
 
+  late final RealtimeWatcher _realtime;
+
   @override
   void initState() {
     super.initState();
     _future = _load();
+    _realtime = RealtimeWatcher((e) => e.changesBookings || e.changesTrips, () {
+      if (mounted) _reloadRealtime();
+    });
+  }
+
+  @override
+  void dispose() {
+    _realtime.dispose();
+    super.dispose();
   }
 
   Future<List<Booking>> _load() async {
@@ -40,12 +53,23 @@ class _BookingsTabState extends State<BookingsTab> {
     return data.map((e) => Booking.fromJson(e as Map<String, dynamic>)).toList();
   }
 
+  void _reloadRealtime() {
+    if (!mounted) return;
+    final future = _load();
+    setState(() {
+      _future = future;
+    });
+  }
+
   void _setFilter(String? status) => setState(() {
         _status = status;
         _future = _load();
       });
 
   void _showDetail(Booking b) {
+    final refunds = b.refundCount > 0
+        ? ApiClient.instance.get('/admin/refunds', query: {'bookingId': b.id.toString()})
+        : null;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -62,6 +86,26 @@ class _BookingsTabState extends State<BookingsTab> {
             if (b.payment?.responseCode != null) InfoRow('vnp_ResponseCode', b.payment!.responseCode!),
             const SizedBox(height: 8),
             TicketView(booking: b),
+            if (b.refundCount > 0)
+              FutureBuilder<dynamic>(
+                future: refunds,
+                builder: (_, snapshot) {
+                  if (snapshot.hasError) return const Text('Không tải được giao dịch cần đối soát.');
+                  if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                  final rows = snapshot.data as List;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Giao dịch cần đối soát thủ công', style: TextStyle(fontWeight: FontWeight.bold)),
+                      for (final row in rows)
+                        ListTile(
+                          title: Text(formatVnd((row['amount'] as num).toInt())),
+                          subtitle: Text('Mã giao dịch: ${row['txnRef']}\nLý do: ${row['reason']}'),
+                        ),
+                    ],
+                  );
+                },
+              ),
           ],
         ),
       ),
@@ -93,7 +137,7 @@ class _BookingsTabState extends State<BookingsTab> {
           child: FutureBuilder<List<Booking>>(
             future: _future,
             builder: (context, snap) {
-              if (snap.connectionState != ConnectionState.done) return const LoadingView();
+              if (snap.connectionState != ConnectionState.done && !snap.hasData) return const LoadingView();
               if (snap.hasError) {
                 return ErrorView(message: snap.error.toString(), onRetry: () => _setFilter(_status));
               }

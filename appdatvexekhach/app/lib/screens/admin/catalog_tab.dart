@@ -46,7 +46,13 @@ class _RoutesListState extends State<_RoutesList> {
     return data.map((e) => CoachRoute.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() {
+    if (!mounted) return;
+    final future = _load();
+    setState(() {
+      _future = future;
+    });
+  }
 
   Future<void> _toggle(CoachRoute r, bool active) async {
     try {
@@ -134,12 +140,11 @@ class _RoutesListState extends State<_RoutesList> {
             for (final r in list)
               ListTile(
                 title: Text(r.name),
-                subtitle: Text([
+                subtitle: Text('${[
                   if (r.distanceKm != null) '${r.distanceKm} km',
                   if (r.durationMinutes != null) formatDuration(r.durationMinutes!),
                   r.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động',
-                ].join(' · ')
-                    + '\nBấm để quản lý điểm đón / điểm trả'),
+                ].join(' · ')}\nBấm để quản lý điểm đón / điểm trả'),
                 isThreeLine: true,
                 trailing: Switch(value: r.isActive, onChanged: (v) => _toggle(r, v)),
                 onTap: () => Navigator.push(
@@ -175,7 +180,13 @@ class _CoachesListState extends State<_CoachesList> {
     return data.map((e) => Coach.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() {
+    if (!mounted) return;
+    final future = _load();
+    setState(() {
+      _future = future;
+    });
+  }
 
   Future<void> _toggle(Coach b, bool active) async {
     try {

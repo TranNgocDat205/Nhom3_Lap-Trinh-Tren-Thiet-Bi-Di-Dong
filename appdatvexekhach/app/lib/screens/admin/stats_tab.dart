@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/api_client.dart';
+import '../../services/realtime_service.dart';
 import '../../utils/format.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -15,19 +16,37 @@ class StatsTab extends StatefulWidget {
 class _StatsTabState extends State<StatsTab> {
   late Future<Map<String, dynamic>> _future;
 
+  late final RealtimeWatcher _realtime;
+
   @override
   void initState() {
     super.initState();
     _future = _load();
+    _realtime = RealtimeWatcher((e) => e.changesBookings || e.changesTrips, () {
+      if (mounted) _refresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    _realtime.dispose();
+    super.dispose();
   }
 
   Future<Map<String, dynamic>> _load() async =>
       (await ApiClient.instance.get('/admin/stats')) as Map<String, dynamic>;
 
   Future<void> _refresh() async {
+    if (!mounted) return;
     final f = _load();
-    setState(() => _future = f);
-    await f;
+    setState(() {
+      _future = f;
+    });
+    try {
+      await f;
+    } catch (_) {
+      // FutureBuilder hiển thị lỗi tải dữ liệu.
+    }
   }
 
   @override
@@ -35,7 +54,7 @@ class _StatsTabState extends State<StatsTab> {
     return FutureBuilder<Map<String, dynamic>>(
       future: _future,
       builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) return const LoadingView();
+        if (snap.connectionState != ConnectionState.done && !snap.hasData) return const LoadingView();
         if (snap.hasError) return ErrorView(message: snap.error.toString(), onRetry: _refresh);
         final s = snap.data!;
         int n(String k) => (s[k] as num? ?? 0).toInt();
