@@ -1,4 +1,6 @@
 const { sql, query } = require('../db');
+const realtime = require('./realtimeService');
+const { normalizeBookingCode } = require('../utils/bookingCode');
 
 /** Huỷ các đơn PENDING đã quá hạn giữ ghế và trả ghế lại. */
 async function expireStaleBookings(executor) {
@@ -13,7 +15,9 @@ async function expireStaleBookings(executor) {
     {},
     executor,
   );
-  return rows[0] ? rows[0].n : 0;
+  const count = rows[0] ? rows[0].n : 0;
+  if (count > 0 && !executor) realtime.syncAll();
+  return count;
 }
 
 const BOOKING_SELECT = `
@@ -29,7 +33,8 @@ const BOOKING_SELECT = `
          ps.MinutesFromDeparture AS PickupMinutes,
          ds.Id AS DropoffId, ds.Name AS DropoffName, ds.Address AS DropoffAddress,
          ds.MinutesFromDeparture AS DropoffMinutes,
-         p.TxnRef, p.TransactionNo, p.BankCode, p.PayDate, p.ResponseCode
+         p.TxnRef, p.TransactionNo, p.BankCode, p.PayDate, p.ResponseCode,
+         (SELECT COUNT(*) FROM dbo.Payments pr WHERE pr.BookingId=b.Id AND pr.RefundReason IS NOT NULL) AS RefundCount
     FROM dbo.Bookings b
     JOIN dbo.Users u        ON u.Id = b.UserId
     JOIN dbo.Trips t        ON t.Id = b.TripId
@@ -54,6 +59,7 @@ function toBookingDto(b) {
     id: b.Id,
     code: b.Code,
     userId: b.UserId,
+    refundCount: b.RefundCount || 0,
     userName: b.UserName,
     userEmail: b.UserEmail,
     tripId: b.TripId,
@@ -111,10 +117,10 @@ async function getBookingById(id, executor) {
   return toBookingDto(rows[0]);
 }
 
-async function getBookingByCode(code) {
+async function getBookingByCode(code, executor) {
   const rows = await query(`${BOOKING_SELECT} WHERE b.Code = @code`, {
-    code: [sql.NVarChar(20), String(code).trim().toUpperCase()],
-  });
+    code: [sql.NVarChar(20), normalizeBookingCode(code)],
+  }, executor);
   return toBookingDto(rows[0]);
 }
 
