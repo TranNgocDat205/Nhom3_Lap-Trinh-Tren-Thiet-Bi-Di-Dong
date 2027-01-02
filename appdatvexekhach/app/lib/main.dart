@@ -7,12 +7,17 @@ import 'screens/customer/customer_home.dart';
 import 'screens/staff/staff_home.dart';
 import 'services/payment_links.dart';
 import 'services/session.dart';
+import 'services/push_service.dart';
+import 'services/realtime_service.dart';
 import 'utils/theme.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+final GlobalKey<ScaffoldMessengerState> messengerKey = GlobalKey<ScaffoldMessengerState>();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  PushService.instance.start();
+  RealtimeService.instance.start();
   Session.instance.load();
   // Đăng xuất (kể cả khi token hết hạn) thì đóng hết các màn hình đang mở
   Session.instance.addListener(() {
@@ -33,6 +38,7 @@ class XeKhachApp extends StatelessWidget {
       title: 'Đặt vé xe khách',
       debugShowCheckedModeBanner: false,
       navigatorKey: navigatorKey,
+      scaffoldMessengerKey: messengerKey,
       theme: buildTheme(),
       home: const AuthGate(),
     );
