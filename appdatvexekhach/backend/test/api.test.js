@@ -49,3 +49,20 @@ test('API không tồn tại trả 404', async () => {
   const res = await fetch(`${base}/api/khong-co`);
   assert.equal(res.status, 404);
 });
+
+test('Chưa đăng nhập thì không thể đăng ký hoặc xoá FCM token', async () => {
+  for (const method of ['POST', 'DELETE']) {
+    const res = await fetch(`${base}/api/devices`, {
+      method, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'fake-device-token-not-a-real-token' })
+    });
+    assert.equal(res.status, 401);
+  }
+});
+test('Chưa đăng nhập thì không thể xem cấu hình push hoặc gửi thông báo', async () => {
+  assert.equal((await fetch(`${base}/api/devices/push-config`)).status, 401);
+  assert.equal((await fetch(`${base}/api/admin/notifications`)).status, 401);
+  assert.equal((await fetch(`${base}/api/admin/notifications`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+  })).status, 401);
+});
