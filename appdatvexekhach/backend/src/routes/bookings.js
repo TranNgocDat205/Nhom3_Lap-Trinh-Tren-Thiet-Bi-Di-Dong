@@ -9,6 +9,7 @@ const { generateBookingCode } = require('../utils/bookingCode');
 const v = require('../utils/validate');
 const { badRequest, conflict, notFound, forbidden } = require('../utils/httpError');
 
+const realtime = require('../services/realtimeService');
 const router = express.Router();
 router.use(authenticate);
 
@@ -55,6 +56,11 @@ router.post('/', authorize(ROLES.CUSTOMER), async (req, res) => {
     const code = generateBookingCode();
     try {
       bookingId = await withTransaction(async (tx) => {
+        // Cùng thứ tự khoá với admin huỷ chuyến.
+        const [available] = await query(
+          "SELECT Id FROM dbo.Trips WITH (UPDLOCK) WHERE Id=@id AND Status=N'SCHEDULED' AND DepartureTime>SYSUTCDATETIME()",
+          { id: [sql.Int, tripId] }, tx);
+        if (!available) throw badRequest('Chuyến xe không còn nhận đặt vé');
         const inserted = await query(
           `INSERT INTO dbo.Bookings
              (Code, UserId, TripId, PickupStopId, DropoffStopId, PassengerName, PassengerPhone,
@@ -98,6 +104,8 @@ router.post('/', authorize(ROLES.CUSTOMER), async (req, res) => {
   }
   if (!bookingId) throw conflict('Không tạo được mã vé, vui lòng thử lại');
 
+  realtime.tripChanged(tripId);
+  realtime.bookingChanged({ bookingId, tripId, userId: req.user.id });
   res.status(201).json(await getBookingById(bookingId));
 });
 
@@ -126,9 +134,13 @@ router.post('/:id/cancel', authorize(ROLES.CUSTOMER), async (req, res) => {
   if (booking.status !== 'PENDING') throw badRequest('Chỉ huỷ được đơn đang chờ thanh toán');
 
   await withTransaction(async (tx) => {
-    await query(`UPDATE dbo.Bookings SET Status = N'CANCELLED' WHERE Id = @id AND Status = N'PENDING'`, { id: [sql.Int, id] }, tx);
+    const changed = await query(`UPDATE dbo.Bookings SET Status = N'CANCELLED' OUTPUT INSERTED.Id WHERE Id = @id AND Status = N'PENDING'`,
+      { id: [sql.Int, id] }, tx);
+    if (!changed.length) throw badRequest('Trạng thái vé vừa thay đổi, không thể huỷ');
     await query('DELETE FROM dbo.BookingSeats WHERE BookingId = @id', { id: [sql.Int, id] }, tx);
   });
+  realtime.tripChanged(booking.tripId);
+  realtime.bookingChanged({ bookingId: id, tripId: booking.tripId, userId: req.user.id });
   res.json(await getBookingById(id));
 });
 

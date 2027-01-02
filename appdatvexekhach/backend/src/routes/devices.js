@@ -2,9 +2,15 @@ const express = require('express');
 const { sql, query } = require('../db');
 const { authenticate } = require('../middleware/auth');
 const v = require('../utils/validate');
+const config = require('../config');
 
 const router = express.Router();
 router.use(authenticate);
+
+// App ID là mã công khai; REST API Key luôn nằm ở backend.
+router.get('/push-config', (_req, res) => {
+  res.json({ oneSignalAppId: config.onesignal.appId || null });
+});
 
 /**
  * App gửi token FCM sau khi đăng nhập (và mỗi khi Firebase cấp token mới).

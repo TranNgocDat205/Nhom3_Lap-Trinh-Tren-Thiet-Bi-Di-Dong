@@ -11,8 +11,7 @@ const { badRequest, notFound, forbidden, HttpError } = require('../utils/httpErr
 const router = express.Router();
 
 function clientIp(req) {
-  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  const ip = fwd || req.socket.remoteAddress || '127.0.0.1';
+  const ip = req.ip || req.socket.remoteAddress || '127.0.0.1';
   return ip.replace(/^::ffff:/, '').replace(/^::1$/, '127.0.0.1');
 }
 
@@ -34,6 +33,7 @@ router.post('/vnpay/create', authenticate, authorize(ROLES.CUSTOMER), async (req
   if (booking.status !== 'PENDING') {
     throw badRequest(booking.status === 'PAID' ? 'Đơn này đã được thanh toán' : 'Đơn đã hết hạn hoặc đã bị huỷ, vui lòng đặt lại');
   }
+  if (booking.trip.status !== 'SCHEDULED') throw badRequest('Chuyến xe không còn nhận thanh toán');
   const expiresAt = new Date(booking.expiresAt);
   if (expiresAt.getTime() - Date.now() < 60 * 1000) {
     throw badRequest('Đơn sắp hết hạn giữ ghế, vui lòng đặt lại');
@@ -90,8 +90,8 @@ router.get('/vnpay/return', async (req, res) => {
   if (result.rspCode === '97') detail = 'Chữ ký không hợp lệ, dữ liệu có thể đã bị sửa';
   if (result.needsRefund) {
     status = 'refund';
-    title = 'Thanh toán thành công nhưng ghế đã hết';
-    detail = 'Ghế của bạn đã hết hạn giữ và có người khác đặt. Vui lòng liên hệ nhà xe để được hoàn tiền.';
+    title = 'Thanh toán cần đối soát';
+    detail = 'Giao dịch cần được đối soát (chuyến/ghế không còn khả dụng hoặc thanh toán trùng). Vui lòng liên hệ nhà xe để được hoàn tiền.';
   }
 
   const params = new URLSearchParams({
@@ -100,7 +100,7 @@ router.get('/vnpay/return', async (req, res) => {
     code: String(req.query.vnp_ResponseCode || ''),
   });
   const deeplink = `${config.appDeeplink}?${params.toString()}`;
-  res.type('html').send(renderReturnPage({ title, detail, deeplink, success: paid }));
+  res.type('html').send(renderReturnPage({ title, detail, deeplink, success: status === 'success' }));
 });
 
 /**

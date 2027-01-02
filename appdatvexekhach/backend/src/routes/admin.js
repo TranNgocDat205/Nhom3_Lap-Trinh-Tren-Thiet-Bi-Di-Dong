@@ -6,6 +6,8 @@ const { listTrips, getTrip, getRouteStops, toStopDto } = require('../services/tr
 const { isValidLayout } = require('../utils/seatLayout');
 const { listBookings, expireStaleBookings } = require('../services/bookingService');
 const { toUserDto } = require('./auth');
+const notifications = require('../services/notificationService');
+const realtime = require('../services/realtimeService');
 const v = require('../utils/validate');
 const { badRequest, conflict, notFound } = require('../utils/httpError');
 
@@ -26,7 +28,7 @@ router.get('/stats', async (_req, res) => {
   const daily = await query(`
     SELECT CONVERT(date, DATEADD(HOUR, 7, PaidAt)) AS Day, SUM(TotalAmount) AS Revenue, COUNT(*) AS Bookings
       FROM dbo.Bookings
-     WHERE Status = N'PAID' AND PaidAt >= DATEADD(DAY, -7, SYSUTCDATETIME())
+     WHERE Status = N'PAID' AND PaidAt >= DATEADD(HOUR, -7, CONVERT(datetime2, DATEADD(DAY, -6, CONVERT(date, DATEADD(HOUR, 7, SYSUTCDATETIME())))))
      GROUP BY CONVERT(date, DATEADD(HOUR, 7, PaidAt))
      ORDER BY Day`);
   res.json({
@@ -98,7 +100,7 @@ router.post('/routes', async (req, res) => {
 
 router.patch('/routes/:id', async (req, res) => {
   const id = v.int(req.params.id, 'Mã tuyến', { min: 1 });
-  const isActive = req.body.isActive === undefined ? null : Boolean(req.body.isActive);
+  const isActive = v.bool(req.body.isActive, 'Trạng thái hoạt động', { optional: true });
   const rows = await query(
     `UPDATE dbo.CoachRoutes SET
         Origin = COALESCE(@o, Origin), Destination = COALESCE(@d, Destination),
@@ -152,6 +154,7 @@ router.patch('/stops/:id', async (req, res) => {
     `UPDATE dbo.RouteStops SET
         Name = COALESCE(@name, Name), Address = COALESCE(@addr, Address),
         MinutesFromDeparture = COALESCE(@min, MinutesFromDeparture),
+        SortOrder = COALESCE(@min, SortOrder),
         IsActive = COALESCE(@active, IsActive)
      OUTPUT INSERTED.* WHERE Id = @id`,
     {
@@ -159,7 +162,7 @@ router.patch('/stops/:id', async (req, res) => {
       name: [sql.NVarChar(150), v.str(req.body.name, 'Tên điểm', { max: 150, optional: true })],
       addr: [sql.NVarChar(255), v.str(req.body.address, 'Địa chỉ', { max: 255, optional: true })],
       min: [sql.Int, v.int(req.body.minutesFromDeparture, 'Số phút', { min: 0, max: 3000, optional: true })],
-      active: [sql.Bit, req.body.isActive === undefined ? null : Boolean(req.body.isActive)],
+      active: [sql.Bit, v.bool(req.body.isActive, 'Trạng thái hoạt động', { optional: true })],
     },
   );
   if (!rows[0]) throw notFound('Không tìm thấy điểm đón/trả');
@@ -217,7 +220,7 @@ router.patch('/coaches/:id', async (req, res) => {
     {
       id: [sql.Int, id],
       t: [sql.NVarChar(50), v.str(req.body.coachType, 'Tên loại xe', { max: 50, optional: true })],
-      active: [sql.Bit, req.body.isActive === undefined ? null : Boolean(req.body.isActive)],
+      active: [sql.Bit, v.bool(req.body.isActive, 'Trạng thái hoạt động', { optional: true })],
     },
   );
   if (!rows[0]) throw notFound('Không tìm thấy xe');
@@ -237,57 +240,155 @@ router.post('/trips', async (req, res) => {
   const price = v.int(req.body.price, 'Giá vé', { min: 10000, max: 10000000 });
   if (departureTime <= new Date()) throw badRequest('Giờ khởi hành phải ở tương lai');
 
-  const [route] = await query('SELECT Id FROM dbo.CoachRoutes WHERE Id = @id AND IsActive = 1', { id: [sql.Int, routeId] });
-  if (!route) throw badRequest('Tuyến không tồn tại hoặc đã ngừng hoạt động');
-  const [coach] = await query('SELECT Id FROM dbo.Coaches WHERE Id = @id AND IsActive = 1', { id: [sql.Int, coachId] });
-  if (!coach) throw badRequest('Xe không tồn tại hoặc đã ngừng hoạt động');
+  const row = await withTransaction(async (tx) => {
+    // Khoá xe để hai admin không tạo chuyến trùng giờ đồng thời.
+    const [coach] = await query('SELECT Id FROM dbo.Coaches WITH (UPDLOCK) WHERE Id = @id AND IsActive = 1',
+      { id: [sql.Int, coachId] }, tx);
+    if (!coach) throw badRequest('Xe không tồn tại hoặc đã ngừng hoạt động');
+    const [route] = await query('SELECT Id, DurationMinutes FROM dbo.CoachRoutes WHERE Id = @id AND IsActive = 1',
+      { id: [sql.Int, routeId] }, tx);
+    if (!route) throw badRequest('Tuyến không tồn tại hoặc đã ngừng hoạt động');
+    const duration = Math.max(120, route.DurationMinutes || 0);
+    if (departureTime <= new Date()) throw badRequest('Giờ khởi hành phải ở tương lai');
 
-  // Một xe không chạy 2 chuyến cách nhau dưới 2 tiếng
-  const [clash] = await query(
-    `SELECT TOP 1 Id FROM dbo.Trips
-      WHERE CoachId = @coachId AND Status = N'SCHEDULED'
-        AND ABS(DATEDIFF(MINUTE, DepartureTime, @time)) < 120`,
-    { coachId: [sql.Int, coachId], time: [sql.DateTime2, departureTime] },
-  );
-  if (clash) throw conflict('Xe này đã có chuyến khác gần giờ khởi hành này');
+    // So khoảng thời gian chiếm dụng xe, ít nhất 120 phút nếu tuyến ngắn/chưa khai báo.
+    const [clash] = await query(
+      `SELECT TOP 1 t.Id FROM dbo.Trips t JOIN dbo.CoachRoutes r ON r.Id = t.RouteId
+        WHERE t.CoachId = @coachId AND t.Status = N'SCHEDULED'
+          AND t.DepartureTime < DATEADD(MINUTE, @duration, @time)
+          AND DATEADD(MINUTE, CASE WHEN r.DurationMinutes > 120 THEN r.DurationMinutes ELSE 120 END, t.DepartureTime) > @time`,
+      { coachId: [sql.Int, coachId], time: [sql.DateTime2, departureTime], duration: [sql.Int, duration] }, tx);
+    if (clash) throw conflict('Xe này đã có chuyến khác trùng thời gian hoạt động');
 
-  const [row] = await query(
-    `INSERT INTO dbo.Trips (RouteId, CoachId, DepartureTime, Price) OUTPUT INSERTED.Id
-     VALUES (@routeId, @coachId, @time, @price)`,
-    {
-      routeId: [sql.Int, routeId],
-      coachId: [sql.Int, coachId],
-      time: [sql.DateTime2, departureTime],
-      price: [sql.Decimal(12, 0), price],
-    },
-  );
+    const [inserted] = await query(
+      `INSERT INTO dbo.Trips (RouteId, CoachId, DepartureTime, Price) OUTPUT INSERTED.Id
+       VALUES (@routeId, @coachId, @time, @price)`,
+      {
+        routeId: [sql.Int, routeId], coachId: [sql.Int, coachId],
+        time: [sql.DateTime2, departureTime], price: [sql.Decimal(12, 0), price],
+      }, tx);
+    return inserted;
+  });
+  realtime.tripChanged(row.Id);
   res.status(201).json(await getTrip(row.Id));
 });
 
-// Huỷ chuyến (không xoá để giữ lịch sử vé)
+// Huỷ chuyến (không xoá để giữ lịch sử vé).
+// Đơn đang chờ thanh toán bị huỷ luôn (để không ai trả tiền cho chuyến đã huỷ),
+// khách đã thanh toán nhận thông báo đẩy và được đánh dấu cần hoàn tiền.
 router.post('/trips/:id/cancel', async (req, res) => {
   const id = v.int(req.params.id, 'Mã chuyến', { min: 1 });
-  const [paid] = await query(
-    `SELECT COUNT(*) AS n FROM dbo.Bookings WHERE TripId = @id AND Status = N'PAID'`,
-    { id: [sql.Int, id] },
-  );
+  const outcome = await withTransaction(async (tx) => {
+    const rows = await query(
+      `UPDATE dbo.Trips SET Status = N'CANCELLED' OUTPUT INSERTED.Id WHERE Id = @id AND Status = N'SCHEDULED'`,
+      { id: [sql.Int, id] },
+      tx,
+    );
+    if (!rows[0]) return null;
+    const pending = await query(
+      `DECLARE @c TABLE (Id INT);
+       UPDATE dbo.Bookings SET Status = N'CANCELLED' OUTPUT INSERTED.Id INTO @c
+        WHERE TripId = @id AND Status = N'PENDING';
+       DELETE s FROM dbo.BookingSeats s JOIN @c c ON s.BookingId = c.Id;
+       SELECT COUNT(*) AS n FROM @c;`,
+      { id: [sql.Int, id] },
+      tx,
+    );
+    const [paid] = await query(
+      `SELECT COUNT(*) AS n FROM dbo.Bookings WHERE TripId = @id AND Status = N'PAID'`,
+      { id: [sql.Int, id] },
+      tx,
+    );
+    await query(`UPDATE p SET RefundReason = N'TRIP_UNAVAILABLE'
+      FROM dbo.Payments p JOIN dbo.Bookings b ON b.Id = p.BookingId
+      WHERE b.TripId = @id AND p.Status = N'SUCCESS' AND p.RefundReason IS NULL`,
+      { id: [sql.Int, id] }, tx);
+    return { cancelledPending: pending[0].n, paidBookingsToRefund: paid.n };
+  });
+  if (!outcome) throw notFound('Không tìm thấy chuyến đang mở bán');
+  realtime.syncAll();
+  const trip = await getTrip(id);
+  // Chờ gửi xong để admin thấy kết quả ngay; lỗi gửi không làm hỏng việc huỷ chuyến
+  const push = await notifications.notifyTripCancelled(trip).catch((err) => ({ error: err.message }));
+  res.json({ ...trip, ...outcome, push });
+});
+
+/* ---------------------------- Thông báo đẩy ---------------------------- */
+function toLogDto(r) {
+  return {
+    id: r.Id,
+    channel: r.Channel,
+    audience: r.Audience,
+    title: r.Title,
+    body: r.Body,
+    recipients: r.Recipients,
+    sent: r.SentCount,
+    failed: r.FailedCount,
+    error: r.Error,
+    createdByName: r.CreatedByName || null,
+    createdAt: r.CreatedAt,
+  };
+}
+
+// Trạng thái cấu hình 2 kênh + 30 thông báo gần nhất
+router.get('/notifications', async (_req, res) => {
+  const status = notifications.channelStatus();
   const rows = await query(
-    `UPDATE dbo.Trips SET Status = N'CANCELLED' OUTPUT INSERTED.Id WHERE Id = @id AND Status = N'SCHEDULED'`,
-    { id: [sql.Int, id] },
+    `SELECT TOP 30 n.*, u.FullName AS CreatedByName
+       FROM dbo.NotificationLogs n LEFT JOIN dbo.Users u ON u.Id = n.CreatedBy
+      ORDER BY n.Id DESC`,
   );
-  if (!rows[0]) throw notFound('Không tìm thấy chuyến đang mở bán');
-  res.json({ ...(await getTrip(id)), paidBookingsToRefund: paid.n });
+  res.json({
+    channels: { fcm: status.fcm.configured, onesignal: status.onesignal.configured },
+    logs: rows.map(toLogDto),
+  });
+});
+
+// Admin gửi thông báo tự động Firebase → OneSignal: { audience: ALL_CUSTOMERS|TRIP_PASSENGERS, tripId?, title, body }
+router.post('/notifications', async (req, res) => {
+  // Các app cũ có thể gửi channel, nhưng chính sách server luôn ưu tiên Firebase.
+  const audience = ['ALL_CUSTOMERS', 'TRIP_PASSENGERS'].includes(req.body.audience) ? req.body.audience : null;
+  if (!audience) throw badRequest('Người nhận phải là ALL_CUSTOMERS hoặc TRIP_PASSENGERS');
+  const tripId = audience === 'TRIP_PASSENGERS' ? v.int(req.body.tripId, 'Chuyến xe', { min: 1 }) : null;
+  const title = v.str(req.body.title, 'Tiêu đề', { min: 2, max: 100 });
+  const body = v.str(req.body.body, 'Nội dung', { min: 2, max: 500 });
+
+  const target = await notifications.resolveAudience(audience, tripId);
+  if (!target.userIds.length) {
+    throw badRequest(audience === 'TRIP_PASSENGERS' ? 'Chuyến này chưa có hành khách đã thanh toán' : 'Chưa có khách hàng nào');
+  }
+  // Cùng chính sách với thông báo thanh toán và huỷ chuyến.
+  const result = await notifications.sendToUsers(
+    target.userIds,
+    { title, body, data: { type: 'ADMIN_MESSAGE', ...(tripId ? { tripId } : {}) } },
+    { audience: target.label, createdBy: req.user.id },
+  );
+  res.status(result.sent > 0 ? 201 : 200).json(result);
 });
 
 /* ---------------------------- Đơn đặt vé ---------------------------- */
 router.get('/bookings', async (req, res) => {
   await expireStaleBookings();
+  if (req.query.status === 'REFUND') {
+    return res.json(await listBookings('EXISTS (SELECT 1 FROM dbo.Payments pr WHERE pr.BookingId = b.Id AND pr.RefundReason IS NOT NULL)'));
+  }
   const status = ['PENDING', 'PAID', 'CANCELLED', 'EXPIRED'].includes(req.query.status) ? req.query.status : null;
   res.json(
     status
       ? await listBookings('b.Status = @status', { status: [sql.NVarChar(20), status] })
       : await listBookings(),
   );
+});
+
+// Liệt kê từng giao dịch cần đối soát/hoàn tiền thủ công (kể cả thanh toán trùng).
+router.get('/refunds', async (req, res) => {
+  const bookingId = v.int(req.query.bookingId, 'Mã đơn', { min: 1, optional: true });
+  const rows = await query(`SELECT p.Id AS id, p.BookingId AS bookingId, b.Code AS bookingCode,
+    p.TxnRef AS txnRef, p.TransactionNo AS transactionNo, p.Amount AS amount, p.RefundReason AS reason,
+    p.UpdatedAt AS updatedAt FROM dbo.Payments p JOIN dbo.Bookings b ON b.Id = p.BookingId
+    WHERE p.RefundReason IS NOT NULL AND (@bookingId IS NULL OR p.BookingId = @bookingId) ORDER BY p.Id DESC`,
+    { bookingId: [sql.Int, bookingId] });
+  res.json(rows);
 });
 
 /* ---------------------------- Người dùng ---------------------------- */
@@ -299,7 +400,7 @@ router.get('/users', async (_req, res) => {
 // Admin tạo tài khoản nhân viên hoặc admin khác
 router.post('/users', async (req, res) => {
   const role = [ROLES.ADMIN, ROLES.STAFF, ROLES.CUSTOMER].includes(req.body.role) ? req.body.role : ROLES.STAFF;
-  const hash = await bcrypt.hash(v.str(req.body.password, 'Mật khẩu', { min: 6, max: 100 }), 10);
+  const hash = await bcrypt.hash(v.password(req.body.password, { min: 6 }), 10);
   try {
     const rows = await query(
       `INSERT INTO dbo.Users (FullName, Email, Phone, PasswordHash, Role) OUTPUT INSERTED.*
@@ -331,7 +432,7 @@ router.patch('/users/:id', async (req, res) => {
     {
       id: [sql.Int, id],
       role: [sql.NVarChar(20), role],
-      active: [sql.Bit, req.body.isActive === undefined ? null : Boolean(req.body.isActive)],
+      active: [sql.Bit, v.bool(req.body.isActive, 'Trạng thái hoạt động', { optional: true })],
     },
   );
   if (!rows[0]) throw notFound('Không tìm thấy người dùng');
