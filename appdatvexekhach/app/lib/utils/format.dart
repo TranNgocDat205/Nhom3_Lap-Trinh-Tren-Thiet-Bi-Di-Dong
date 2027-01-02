@@ -1,4 +1,4 @@
-/// Định dạng tiền và ngày giờ kiểu Việt Nam (không cần package intl).
+// Định dạng tiền và ngày giờ kiểu Việt Nam (không cần package intl).
 
 String formatVnd(int amount) {
   final digits = amount.abs().toString();
