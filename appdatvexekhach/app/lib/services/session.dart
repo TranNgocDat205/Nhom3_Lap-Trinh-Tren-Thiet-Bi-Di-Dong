@@ -35,6 +35,10 @@ class Session extends ChangeNotifier {
   final TokenStorage _tokenStorage;
   final Future<dynamic> Function() _fetchMe;
 
+  /// Hook dành cho push: nhận JWT cũ để gỡ liên kết thiết bị trước khi dùng tài khoản khác.
+  /// Không thay đổi cách lưu token mã hóa; bản test Session không cần plugin push.
+  void Function(String? oldToken, String serverUrl)? onSessionCleared;
+
   bool ready = false;
   AppUser? user;
 
@@ -116,8 +120,10 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> _clear() async {
+    final oldToken = ApiClient.instance.token;
     user = null;
     ApiClient.instance.token = null;
+    onSessionCleared?.call(oldToken, AppConfig.baseUrl);
     await _tokenStorage.clearToken();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_legacyTokenKey);
