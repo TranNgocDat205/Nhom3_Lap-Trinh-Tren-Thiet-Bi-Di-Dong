@@ -2,6 +2,7 @@
 
     <!-- Gọi API backend -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- usesCleartextTraffic: cho phép gọi backend bằng http:// (10.0.2.2 hoặc IP LAN) khi demo.
          Khi triển khai thật dùng https:// và bỏ thuộc tính này. -->
@@ -13,6 +14,13 @@
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:usesCleartextTraffic="true">
+        <!-- Cùng channel với FCM và thông báo khi ứng dụng đang mở. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="xekhach_transactions_v1" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
